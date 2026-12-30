@@ -3,6 +3,14 @@ kind: pipeline
 type: docker
 name: default
 
+trigger:
+  event:
+    - push
+    - tag
+  ref:
+    - refs/heads/master
+    - refs/tags/*
+
 clone:
   depth: 1
 
@@ -67,6 +75,42 @@ steps:
       - docker login --username=cloverzrg -p $password
       - build_node=$(docker buildx create --use)
       - echo 'build node:'$build_node
-      - docker buildx build --platform linux/arm64,linux/amd64,linux/386 -t cloverzrg/frps-docker:latest --push --build-arg DRONE_TAG=$DRONE_TAG .
-      - docker buildx build -f Dockerfile.frpc --platform linux/arm64,linux/amd64,linux/386 -t cloverzrg/frpc-docker:latest --push --build-arg DRONE_TAG=$DRONE_TAG .
+      - docker buildx build --platform linux/arm64,linux/amd64,linux/386 -t cloverzrg/frps-docker:master --push --build-arg DRONE_TAG=$DRONE_TAG .
+      - docker buildx build -f Dockerfile.frpc --platform linux/arm64,linux/amd64,linux/386 -t cloverzrg/frpc-docker:master --push --build-arg DRONE_TAG=$DRONE_TAG .
       - docker buildx rm $build_node
+
+---
+kind: pipeline
+type: docker
+name: sync-frp-release
+
+platform:
+  os: linux
+  arch: arm64
+
+node:
+  cloud: oracle
+  location: tokyo
+
+trigger:
+  event:
+    - cron
+  cron:
+    - sync-release
+  ref:
+    - refs/heads/master
+  repo:
+    - cloverzrg/frps-docker
+
+concurrency:
+  limit: 1
+
+steps:
+  - name: sync-release
+    image: python:3.13-alpine
+    environment:
+      RELEASE_SYNC_TOKEN:
+        from_secret: release-sync-token
+    commands:
+      - apk add --no-cache git ca-certificates
+      - python scripts/sync_release.py --push
