@@ -56,3 +56,49 @@ custom_domains = xx.example.com
 http_user = admin
 http_pwd = bauJUnGEhuRn
 ```
+
+## Automatic release sync (Drone Cron)
+
+The `sync-frp-release` pipeline checks the latest **stable** upstream GitHub
+release. For example, upstream `v0.73.0` becomes downstream tag `0.73.0`.
+If the same or a higher numeric version already exists, it does nothing. It
+never force-pushes a tag, backfills old releases, or publishes Docker images
+itself. A new tag on the checked-out master commit triggers the existing Drone
+tag build for both frps and frpc on all three architectures.
+
+Master branch builds publish the `:master` image instead of overwriting
+`:latest`. The tag build still publishes the version and `:latest` aliases.
+
+### One-time setup
+
+1. Merge the release-sync changes into `master`. To preview before enabling
+   the schedule, run `python3 scripts/sync_release.py` (Git and Python 3.11+
+   are required; this is read-only and needs no token).
+2. Create a [fine-grained GitHub personal access token](https://github.com/settings/personal-access-tokens/new)
+   owned by `cloverzrg`, with repository access restricted to `frps-docker`
+   and repository permission **Contents: Read and write**. Set an expiration
+   and rotate it before expiry. No other write permissions are needed.
+3. In the Drone repository's **Settings → Secrets**, add
+   `release-sync-token` with the token value. Do not enable it for pull
+   requests; never commit or print the token.
+4. In **Settings → Cron Jobs**, create a job named `sync-release`, set branch
+   to `master` and schedule to `@hourly` (or `0 0 * * * *`). Alternatively,
+   using the configured Drone CLI:
+
+   ```sh
+   drone cron add --branch master cloverzrg/frps-docker sync-release @hourly
+   ```
+
+   The scheduler runs in hourly batches; it is not an immediate release hook.
+   The first run can publish the current upstream release if it is newer.
+5. Confirm the cron log reports a new Git tag (or skips an existing version).
+   For a new tag, verify that Drone starts the separate tag build and that
+   both versioned Docker images and their `:latest` aliases are published.
+   If the build fails after the tag was created, restart that tag build in
+   Drone; the cron intentionally does not delete or recreate existing tags.
+
+Delete/disable the cron job to stop synchronization; revoke the token when
+no longer needed. The manual tag-push workflow continues to work.
+
+Run offline tests with `python3 -m unittest discover -s scripts -v`.
+See [Drone Cron](https://docs.drone.io/cron/) for scheduler details.
